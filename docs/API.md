@@ -1,213 +1,368 @@
 # REST API Reference
 
-Base URL:
+**Base URL (Production):** `https://app-production-1d01f23b.up.railway.app`\
+**Base URL (Local):** `http://localhost:8080`
 
-* **Production (Railway):** `https://app-production-1d01f23b.up.railway.app`
-* **Local Development:** `http://localhost:8080`
+All endpoints except `/api/info`, `/api/auth/register`, and `/api/auth/login` require a valid JWT passed in the `Authorization` header:
 
-## Authentication
-
-All endpoints except `/api/info`, `/api/auth/register`, and `/api/auth/login` require a stateless JWT Bearer token in the `Authorization` header:
-
-```text
+```http
 Authorization: Bearer <your_jwt_token>
 ```
 
 ---
 
-## 1. Application Info (`InfoController`)
+## 1. System Info
 
-### Get API Info / Health Status
+### `GET /api/info`
 
-`GET /api/info` *(Public)*
+Returns basic application metadata and status.
 
-**Response (`200 OK`):** Returns basic project metadata (name, team student IDs, status).
+* **Auth:** Public
+* **Response:** `200 OK`
 
 ```bash
-curl -X GET https://app-production-1d01f23b.up.railway.app/api/info
+curl https://app-production-1d01f23b.up.railway.app/api/info
+```
+
+Sample response:
+
+```json
+{
+  "app": "ai-task-manager",
+  "status": "ok"
+}
 ```
 
 ---
 
-## 2. Authentication (`AuthController`)
+## 2. Authentication & User
 
-### Register a New User
+### `POST /api/auth/register`
 
-`POST /api/auth/register` *(Public)*
+Registers a new user account and returns a JWT token.
 
-```bash
-curl -X POST http://localhost:8080/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Demo Student",
-    "email": "student@example.com",
-    "password": "ChangeMe123!"
-  }'
+* **Auth:** Public
+* **Body:**
+
+```json
+{
+  "displayName": "Demo Student",
+  "email": "student@example.com",
+  "password": "ChangeMe123!"
+}
 ```
 
-*(Password must be at least 8 characters.)*
+* **Response:** `201 Created` / `200 OK`
 
-### Log In
+Sample response:
 
-`POST /api/auth/login` *(Public)*
-
-```bash
-curl -X POST http://localhost:8080/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "student@example.com",
-    "password": "ChangeMe123!"
-  }'
+```json
+{
+  "token": "<jwt-token>",
+  "user": {
+    "id": 1,
+    "displayName": "Demo Student",
+    "email": "student@example.com"
+  }
+}
 ```
 
-**Response (`200 OK`):** Returns a JWT token and basic user profile information.
+### `POST /api/auth/login`
+
+Authenticates an existing user and returns a JWT token.
+
+* **Auth:** Public
+* **Body:**
+
+```json
+{
+  "email": "student@example.com",
+  "password": "ChangeMe123!"
+}
+```
+
+* **Response:** `200 OK`
+
+Sample response:
+
+```json
+{
+  "token": "<jwt-token>",
+  "user": {
+    "id": 1,
+    "displayName": "Demo Student",
+    "email": "student@example.com"
+  }
+}
+```
+
+### `GET /api/me`
+
+Returns the currently authenticated user's profile.
+
+* **Auth:** Bearer JWT
+* **Response:** `200 OK`
+
+```bash
+curl -H "Authorization: Bearer <TOKEN>" \
+  https://app-production-1d01f23b.up.railway.app/api/me
+```
+
+Sample response:
+
+```json
+{
+  "id": 1,
+  "displayName": "Demo Student",
+  "email": "student@example.com"
+}
+```
 
 ---
 
-## 3. Categories (`CategoryController`)
+## 3. Categories
 
-### List Categories
+### `GET /api/categories`
 
-`GET /api/categories` *(Protected)*
+Lists available task categories.
+
+* **Auth:** Bearer JWT
+* **Response:** `200 OK`
 
 ```bash
-curl -X GET http://localhost:8080/api/categories \
-  -H "Authorization: Bearer <TOKEN>"
+curl -H "Authorization: Bearer <TOKEN>" \
+  https://app-production-1d01f23b.up.railway.app/api/categories
+```
+
+Sample response:
+
+```json
+[
+  { "id": 1, "name": "Study" },
+  { "id": 2, "name": "Work" },
+  { "id": 3, "name": "Personal" }
+]
 ```
 
 ---
 
-## 4. Tasks & Subtasks (`TaskController`)
+## 4. Tasks & Subtasks
 
-All task operations are scoped to the authenticated user. Accessing or modifying another user's task or subtask returns an error (ownership enforcement).
+### `GET /api/tasks`
 
-### List / Filter Tasks
+Returns the authenticated user's tasks. Supports optional query parameters for filtering:
 
-`GET /api/tasks` *(Protected)*
+* `q` — search by title (case-insensitive)
 
-Optional query parameters (as supported by the UI filters):
+* `status` — filter by task status (`TODO`, `IN_PROGRESS`, `DONE`)
 
-* `status` (`TODO`, `IN_PROGRESS`, `DONE`)
-* `priority` (`LOW`, `MEDIUM`, `HIGH`)
-* `categoryId`
-* `search` (title search)
+* `priority` — filter by priority (`LOW`, `MEDIUM`, `HIGH`)
+
+* `categoryId` — filter by category ID
+
+* **Auth:** Bearer JWT
+
+* **Response:** `200 OK`
 
 ```bash
-curl -X GET "http://localhost:8080/api/tasks?status=TODO&priority=HIGH" \
-  -H "Authorization: Bearer <TOKEN>"
+curl -H "Authorization: Bearer <TOKEN>" \
+  "https://app-production-1d01f23b.up.railway.app/api/tasks?q=defense&status=TODO"
 ```
 
-### Create a Task
+Sample response:
 
-`POST /api/tasks` *(Protected)*
-
-```bash
-curl -X POST http://localhost:8080/api/tasks \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -d '{
+```json
+[
+  {
+    "id": 10,
     "title": "Prepare for Team Project final defense",
-    "description": "Review REST API docs, architecture diagram, and live deployment.",
-    "priority": "HIGH",
-    "dueDate": "2027-01-02",
+    "description": "Review REST API docs and live Railway deployment.",
     "categoryId": 1,
-    "subtasks": [
-      "Verify live Railway URL",
-      "Check automated tests pass"
-    ]
-  }'
+    "priority": "HIGH",
+    "status": "TODO",
+    "dueDate": "2027-01-02",
+    "subtasks": []
+  }
+]
 ```
 
-### Update a Task / Status
+### `GET /api/tasks/{id}`
 
-`PUT /api/tasks/{id}` or `PATCH /api/tasks/{id}` *(Protected)*
+Retrieves a specific task owned by the authenticated user.
+
+* **Auth:** Bearer JWT
+* **Response:** `200 OK` (`404 Not Found` if missing or owned by another user)
 
 ```bash
-curl -X PATCH http://localhost:8080/api/tasks/1 \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -d '{
-    "status": "DONE"
-  }'
+curl -H "Authorization: Bearer <TOKEN>" \
+  https://app-production-1d01f23b.up.railway.app/api/tasks/10
 ```
 
-### Delete a Task
+Sample response:
 
-`DELETE /api/tasks/{id}` *(Protected)*
-
-```bash
-curl -X DELETE http://localhost:8080/api/tasks/1 \
-  -H "Authorization: Bearer <TOKEN>"
+```json
+{
+  "id": 10,
+  "title": "Prepare for Team Project final defense",
+  "description": "Review REST API docs and live Railway deployment.",
+  "categoryId": 1,
+  "priority": "HIGH",
+  "status": "TODO",
+  "dueDate": "2027-01-02",
+  "subtasks": [
+    {
+      "id": 1,
+      "title": "Verify live Railway URL",
+      "done": false
+    }
+  ]
+}
 ```
 
-### Add / Manage Subtasks
+### `POST /api/tasks`
 
-* `POST /api/tasks/{taskId}/subtasks` — Add a subtask to an owned task
-* `PATCH /api/tasks/{taskId}/subtasks/{subtaskId}` — Toggle or update a subtask
-* `DELETE /api/tasks/{taskId}/subtasks/{subtaskId}` — Delete a subtask
+Creates a new task (with optional subtasks).
+
+* **Auth:** Bearer JWT
+* **Body:**
+
+```json
+{
+  "title": "Prepare for Team Project final defense",
+  "description": "Review REST API docs and live Railway deployment.",
+  "categoryId": 1,
+  "priority": "HIGH",
+  "dueDate": "2027-01-02",
+  "subtasks": [
+    "Verify live Railway URL",
+    "Update README with screenshots"
+  ]
+}
+```
+
+* **Response:** `201 Created`
+
+Sample response:
+
+```json
+{
+  "id": 10,
+  "title": "Prepare for Team Project final defense",
+  "status": "TODO",
+  "priority": "HIGH",
+  "dueDate": "2027-01-02"
+}
+```
+
+### `PATCH /api/tasks/{id}/status`
+
+Updates the status of an existing task (`TODO`, `IN_PROGRESS`, `DONE`).
+
+* **Auth:** Bearer JWT
+* **Body:**
+
+```json
+{
+  "status": "DONE"
+}
+```
+
+* **Response:** `200 OK`
+
+Sample response:
+
+```json
+{
+  "id": 10,
+  "status": "DONE"
+}
+```
+
+### `DELETE /api/tasks/{id}`
+
+Deletes a task and its subtasks.
+
+* **Auth:** Bearer JWT
+* **Response:** `204 No Content` / `200 OK`
 
 ---
 
 ## 5. AI Task Suggestions
 
-### Request an AI Suggestion
+### `POST /api/ai/suggest`
 
-`POST /api/ai/suggest` *(Protected)*
+Generates structured task suggestions (category, priority, subtasks, and rationale) based on a task title and optional description. Uses the Claude API with tool use and a strict JSON schema (`SuggestionValidator`), falling back to a rule-based keyword suggester if the API key is missing, times out, or returns invalid output.
 
-Uses the Claude API with a structured tool-use JSON schema. Every field is validated (`SuggestionValidator`: valid category, priority `LOW`/`MEDIUM`/`HIGH`, max 6 subtasks). If no API key is configured, or on timeout/HTTP error/invalid output, it automatically falls back to a rule-based keyword suggester and includes `fallbackReason` in the response.
+* **Auth:** Bearer JWT
+* **Body:**
 
-Nothing is saved automatically as a task—the user must review and apply or dismiss the suggestion in the UI. Every suggestion is logged in `ai_suggestions` (source, latency, accepted status).
-
-```bash
-curl -X POST http://localhost:8080/api/ai/suggest \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -d '{
-    "title": "Renew library books",
-    "description": "Extend two algorithms textbooks before late fees apply."
-  }'
+```json
+{
+  "title": "Renew library books",
+  "description": "Extend two algorithms textbooks before late fees apply."
+}
 ```
 
-### Submit Suggestion Feedback
+* **Response:** `200 OK`
 
-`POST /api/ai/suggestions/{id}/feedback` *(Protected)*
+Sample response:
 
-Records whether the authenticated user accepted or dismissed a logged suggestion. Enforces ownership (`404` for another user's suggestion).
-
-```bash
-curl -X POST http://localhost:8080/api/ai/suggestions/42/feedback \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -d '{
-    "accepted": true
-  }'
+```json
+{
+  "id": 42,
+  "source": "CLAUDE",
+  "fallbackReason": null,
+  "category": "Personal",
+  "priority": "LOW",
+  "reasoning": "Routine personal errand with no stated urgent deadline.",
+  "subtasks": [
+    "Check which books are due",
+    "Log in to library account"
+  ]
+}
 ```
+
+### `POST /api/ai/suggestions/{id}/feedback`
+
+Records whether the user accepted or dismissed a logged suggestion.
+
+* **Auth:** Bearer JWT
+* **Body:**
+
+```json
+{
+  "accepted": true
+}
+```
+
+* **Response:** `200 OK` (`404 Not Found` if the suggestion does not exist or belongs to another user)
 
 ---
 
 ## 6. Statistics
 
-### Get User Task & AI Statistics
+### `GET /api/stats`
 
-`GET /api/stats` *(Protected)*
+Returns aggregated task and AI-suggestion statistics scoped to the authenticated user, computed via hand-written SQL (`JdbcTemplate`).
 
-Computes per-user metrics using hand-written `JdbcTemplate` SQL queries (`GROUP BY`, `CASE`, `LEFT JOIN`, `AVG`):
-
-* Total, To do, In progress, Done, Overdue counts
-* Completion rate (`%`)
-* Tasks grouped by category and priority
-* AI vs. rules fallback acceptance rate
+* **Auth:** Bearer JWT
+* **Response:** `200 OK`
 
 ```bash
-curl -X GET http://localhost:8080/api/stats \
-  -H "Authorization: Bearer <TOKEN>"
+curl -H "Authorization: Bearer <TOKEN>" \
+  https://app-production-1d01f23b.up.railway.app/api/stats
 ```
 
----
+Sample response:
 
-## Error Handling Notes
-
-* **Missing or malformed `Bearer` token:** Rejected by Spring Security (`401 Unauthorized` / `403 Forbidden`).
-* **Malformed JSON payload:** Returns `400 Bad Request`.
-* **Invalid task status or missing task/suggestion ID:** Returns `400 Bad Request` or `404 Not Found`.
-* **Cross-user access/mutation:** Blocked via authenticated user ownership checks.
+```json
+{
+  "total": 3,
+  "todo": 2,
+  "inProgress": 0,
+  "done": 1,
+  "overdue": 1,
+  "completionRate": 33.3,
+  "aiAcceptanceRate": 100.0
+}
+```

@@ -1,72 +1,64 @@
 # Architecture Overview
 
-## 1. High-Level Overview
+## 1. High-Level Summary
 
-**AI Task Manager** is a monolithic full-stack web application built with **Java 21** and **Spring Boot 3.5.0**. It serves both a RESTful JSON API and a lightweight static web UI (`index.html`, `style.css`, `app.js`) from a single deployable artifact.
+**AI Task Manager** is a full-stack web application built with **Java 17 or newer** and **Spring Boot 3.5.0**. It serves both a REST API and a static single-page web UI (`index.html`, `style.css`, `app.js`).
 
 ```text
-Browser / Client (Static Web UI or curl)
-        │
-        ▼  HTTPS / JSON + Bearer JWT
-Spring Security Filter Chain (Stateless JWT)
-        │
-        ▼
-REST Controllers (Auth, Category, Info, Task, AI Suggest, Stats)
-        │
-        ▼
-Service Layer (Business Logic, Ownership Checks, SuggestionService)
-   ├──► Claude API (Tool-use JSON schema) + SuggestionValidator
-   └──► Rule-Based Keyword Fallback (when AI unavailable/invalid)
-        │
-        ▼
-Persistence Layer (Spring Data JPA + JdbcTemplate SQL)
-        │
-        ▼
-Flyway Migrations ──► H2 (Local/Tests) | PostgreSQL (Railway Production)
+Browser (Web UI)
+   │  HTTPS / REST + JWT
+   ▼
+Spring Boot Application (Railway)
+   ├── Security Filter Chain (Stateless JWT)
+   ├── Controllers (Auth, Category, Info, Task, AI, Stats)
+   ├── Services (Task, SuggestionService, Claude/Rule-Based Suggesters, Validator)
+   ├── Repositories / Data Access (Spring Data JPA + JdbcTemplate SQL)
+   └── Database (H2 locally / PostgreSQL on Supabase in production via Flyway)
 ```
 
 ---
 
-## 2. Package & Layer Responsibilities
+## 2. Core Packages & Controllers
 
-| Layer | Responsibility |
-| :--- | :--- |
-| **Controllers** (`controller/`) | Handle HTTP routing, request validation, and JSON responses (`AuthController`, `CategoryController`, `InfoController`, `TaskController`, plus AI suggestion and statistics endpoints). |
-| **Security** | Stateless JWT authentication filter, password hashing, and route protection rules (public `/api/info`, `/api/auth/**`; authenticated `/api/**`). |
-| **Services** (`service/`) | Core business logic, strict per-user ownership checks, task/subtask lifecycle, and `SuggestionService` (case-insensitive category lookup, Claude API orchestration, fallback handling). |
-| **AI & Validation** | `ClaudeSuggester` (structured tool-use client), `RuleBasedSuggester` (deterministic keyword fallback), and `SuggestionValidator` (enforces allowed categories, priorities, and max 6 subtasks). |
-| **Persistence** | Spring Data JPA repositories for standard CRUD, plus hand-written `JdbcTemplate` SQL queries (`GROUP BY`, `CASE`, `LEFT JOIN`, `AVG`) for `/api/stats`. |
-| **Web UI** (`static/`) | Single-page HTML/CSS/JS dashboard featuring auth views, summary stat cards, task/subtask CRUD, filters, AI suggestion panel, and an applied-suggestion status banner with edit detection & Detach. |
+* **`AuthController`** — Registration (`displayName`, `email`, `password`), login, and current user profile (`GET /api/me`).
+* **`TaskController`** — Task CRUD, filtering (`q`, `status`, `priority`, `categoryId`), single-task lookup (`GET /api/tasks/{id}`), and status updates (`PATCH /api/tasks/{id}/status`).
+* **`CategoryController`** — Category lookup (case-insensitive matching in `SuggestionService`).
+* **`InfoController`** — Public health and metadata endpoint (`GET /api/info`).
 
 ---
 
 ## 3. Authentication & Security Flow
 
-1. A user registers (`POST /api/auth/register`) or logs in (`POST /api/auth/login`).
-2. The server verifies credentials and issues a signed **JWT**.
-3. The client stores the token and sends `Authorization: Bearer <token>` on every protected API request.
-4. No server-side HTTP session is maintained (stateless architecture).
-5. Every task, subtask, suggestion feedback, and stats query is scoped to the authenticated user's ID to prevent cross-user data leaks or mutations.
+1. Users register or log in via `/api/auth/register` or `/api/auth/login`.
+2. The backend validates credentials and issues a stateless **JWT**.
+3. The client attaches `Authorization: Bearer <token>` on subsequent requests.
+4. Ownership checks enforce strict tenant isolation: users can only read, update, delete, or submit feedback for their own tasks, subtasks, and AI suggestions (cross-user requests are rejected with `404` / `403`).
 
 ---
 
-## 4. AI Suggestion & Approval Flow
+## 4. AI Suggestion, Approval Flow & Feedback
 
-1. User enters a task title (and optional description) and clicks **Suggest with AI**.
-2. `SuggestionService` invokes the Claude API with a fixed JSON schema via tool use.
-3. `SuggestionValidator` verifies category, priority (`LOW`/`MEDIUM`/`HIGH`), and subtask count (≤ 6).
-4. If the API key is missing, times out, errors, or returns invalid data, `RuleBasedSuggester` provides a fallback and returns `fallbackReason`.
-5. The suggestion is logged in `ai_suggestions` (source, latency, accepted status) without creating a task automatically.
-6. The user reviews the suggestion in the UI:
-    * **Apply to form:** Populates fields and shows a green *unchanged* banner.
-    * **Edit before saving:** Automatically flips the banner to an amber *modified before saving* state.
-    * **Detach / Dismiss:** Unlinks or discards the suggestion cleanly and records feedback via `POST /api/ai/suggestions/{id}/feedback`.
+1. **Trigger:** User clicks **Suggest with AI** in the task form, calling `POST /api/ai/suggest`.
+2. **Primary Engine:** Calls the Claude API using structured tool use so the response conforms to a fixed JSON schema.
+3. **Validation:** `SuggestionValidator` checks that the category is valid, priority is `LOW`/`MEDIUM`/`HIGH`, and subtasks stay within the maximum limit (6).
+4. **Resilient Fallback:** If no API key is configured, or on timeout/HTTP error/invalid output, the app falls back to the rule-based keyword suggester and includes a `fallbackReason`.
+5. **Audit & Feedback:** Every suggestion is logged in `ai_suggestions` (source, latency, acceptance status).
+6. **Human-in-the-Loop UI:** Nothing is saved automatically. The UI displays a green banner when a suggestion is applied unchanged and switches to an amber warning banner if the user modifies category, priority, or subtasks before saving.
+7. **Feedback Rules:** Clicking **Detach** only unlinks the suggestion from the form locally and **does not** send feedback. Feedback (`POST /api/ai/suggestions/{id}/feedback`) is sent only on **Dismiss** or when **saving a task after Apply**.
 
 ---
 
-## 5. Database & Environments
+## 5. Database & Migrations
 
-Schema changes are managed by **Flyway** (including `V2__ai_suggestions.sql` for suggestion logging and feedback).
+* **Local Development & Tests:** In-memory **H2** database.
+* **Production:** **PostgreSQL** hosted on **Supabase**.
+* **Schema Management:** **Flyway** migrations (including `V2__ai_suggestions.sql` for storing AI suggestion logs and feedback).
+* **Statistics Queries:** Hand-written SQL via `JdbcTemplate` (`GROUP BY`, `CASE`, `LEFT JOIN`, `AVG`) for efficient per-user aggregations.
 
-* **Local Development & Automated Tests:** Uses an embedded **H2** database so the project runs out of the box with `./mvnw spring-boot:run` and `./mvnw test`.
-* **Production (Railway):** Deployed on Railway with **PostgreSQL**. Environment variables (database connection URL, JWT signing secret, optional Claude API key) are injected via Railway configuration—never committed to source control.
+---
+
+## 6. Deployment
+
+* **Application Hosting:** Deployed on **Railway** at `https://app-production-1d01f23b.up.railway.app`.
+* **Database Hosting:** Managed **PostgreSQL** on **Supabase**.
+* **Secrets:** Database URL, JWT signing key, and optional Claude API key are injected via Railway environment variables and are never committed to the repository.
