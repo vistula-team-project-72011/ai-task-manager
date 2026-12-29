@@ -1,39 +1,64 @@
-# System Architecture — AI Task Manager
+# Architecture Overview
 
-This document describes the architecture of the current `main` branch skeleton. Pending feature branches (AI suggestions, stats query, and production deployment) will be documented here once merged.
+## 1. High-Level Summary
 
-## High-Level Overview
+**AI Task Manager** is a full-stack web application built with **Java 17 or newer** and **Spring Boot 3.5.0**. It serves both a REST API and a static single-page web UI (`index.html`, `style.css`, `app.js`).
 
-```mermaid
-flowchart LR
-    Client["Web Client / REST Consumer<br/>(static/index.html)"] --> Security["Spring Security + JWT<br/>(SecurityConfig, TokenService)"]
-    Security --> Controllers["REST Controllers<br/>(Auth, Category, Info, Task)"]
-    Controllers --> Services["Service Layer<br/>(AuthService, TaskService)"]
-    Services --> Repos["Spring Data JPA Repositories<br/>(User, Category, Task, Subtask)"]
-    Repos --> DB["Database<br/>H2 (local) / PostgreSQL (prod)"]
+```text
+Browser (Web UI)
+   │  HTTPS / REST + JWT
+   ▼
+Spring Boot Application (Railway)
+   ├── Security Filter Chain (Stateless JWT)
+   ├── Controllers (Auth, Category, Info, Task, AI, Stats)
+   ├── Services (Task, SuggestionService, Claude/Rule-Based Suggesters, Validator)
+   ├── Repositories / Data Access (Spring Data JPA + JdbcTemplate SQL)
+   └── Database (H2 locally / PostgreSQL on Supabase in production via Flyway)
 ```
 
-## Package Structure (`com.vistula.aitasks`)
+---
 
-| Package | Classes | Responsibility |
-| --- | --- | --- |
-| `controller` | `AuthController`, `CategoryController`, `InfoController`, `TaskController` | HTTP routing, request validation, and response mapping |
-| `dto` | `AuthResponse`, `LoginRequest`, `RegisterRequest`, `UserResponse`, `CategoryResponse`, `TaskRequest`, `TaskResponse`, `StatusRequest`, `SubtaskRequest`, `SubtaskUpdateRequest`, `SubtaskResponse` | Request/response payloads decoupled from JPA entities |
-| `service` | `AuthService`, `TaskService` | Business rules, authentication flow, ownership enforcement |
-| `security` | `SecurityConfig`, `TokenService`, `CurrentUser` | Stateless JWT authentication and current-user resolution |
-| `model` | `User`, `Role`, `Category`, `Task`, `Subtask`, `Priority`, `Status` | Domain entities and enums |
-| `repository` | `UserRepository`, `CategoryRepository`, `TaskRepository`, `SubtaskRepository` | Data access via Spring Data JPA |
-| `exception` | `ApiException`, `ErrorResponse`, `GlobalExceptionHandler` | Consistent JSON error responses |
+## 2. Core Packages & Controllers
 
-## Authentication & Authorization Flow
+* **`AuthController`** — Registration (`displayName`, `email`, `password`), login, and current user profile (`GET /api/me`).
+* **`TaskController`** — Task CRUD, filtering (`q`, `status`, `priority`, `categoryId`), single-task lookup (`GET /api/tasks/{id}`), and status updates (`PATCH /api/tasks/{id}/status`).
+* **`CategoryController`** — Category lookup (case-insensitive matching in `SuggestionService`).
+* **`InfoController`** — Public health and metadata endpoint (`GET /api/info`).
 
-1. A user registers or logs in via `AuthController`.
-2. `AuthService` validates credentials and uses `TokenService` to issue a JWT.
-3. Protected endpoints resolve the authenticated principal via `CurrentUser`.
-4. `TaskService` enforces ownership checks so users can only access or modify their own tasks and subtasks.
+---
 
-## Database & Configuration
+## 3. Authentication & Security Flow
 
-* **Local development:** In-memory H2 configured in `src/main/resources/application.properties`.
-* **Production profile:** PostgreSQL configuration in `src/main/resources/application-prod.properties` (managed via environment variables).
-* **Schema migrations:** Flyway script `src/main/resources/db/migration/V1__init.sql`.
+1. Users register or log in via `/api/auth/register` or `/api/auth/login`.
+2. The backend validates credentials and issues a stateless **JWT**.
+3. The client attaches `Authorization: Bearer <token>` on subsequent requests.
+4. Ownership checks enforce strict tenant isolation: users can only read, update, delete, or submit feedback for their own tasks, subtasks, and AI suggestions (cross-user requests are rejected with `404` / `403`).
+
+---
+
+## 4. AI Suggestion, Approval Flow & Feedback
+
+1. **Trigger:** User clicks **Suggest with AI** in the task form, calling `POST /api/ai/suggest`.
+2. **Primary Engine:** Calls the Claude API using structured tool use so the response conforms to a fixed JSON schema.
+3. **Validation:** `SuggestionValidator` checks that the category is valid, priority is `LOW`/`MEDIUM`/`HIGH`, and subtasks stay within the maximum limit (6).
+4. **Resilient Fallback:** If no API key is configured, or on timeout/HTTP error/invalid output, the app falls back to the rule-based keyword suggester and includes a `fallbackReason`.
+5. **Audit & Feedback:** Every suggestion is logged in `ai_suggestions` (source, latency, acceptance status).
+6. **Human-in-the-Loop UI:** Nothing is saved automatically. The UI displays a green banner when a suggestion is applied unchanged and switches to an amber warning banner if the user modifies category, priority, or subtasks before saving.
+7. **Feedback Rules:** Clicking **Detach** only unlinks the suggestion from the form locally and **does not** send feedback. Feedback (`POST /api/ai/suggestions/{id}/feedback`) is sent only on **Dismiss** or when **saving a task after Apply**.
+
+---
+
+## 5. Database & Migrations
+
+* **Local Development & Tests:** In-memory **H2** database.
+* **Production:** **PostgreSQL** hosted on **Supabase**.
+* **Schema Management:** **Flyway** migrations (including `V2__ai_suggestions.sql` for storing AI suggestion logs and feedback).
+* **Statistics Queries:** Hand-written SQL via `JdbcTemplate` (`GROUP BY`, `CASE`, `LEFT JOIN`, `AVG`) for efficient per-user aggregations.
+
+---
+
+## 6. Deployment
+
+* **Application Hosting:** Deployed on **Railway** at `https://app-production-1d01f23b.up.railway.app`.
+* **Database Hosting:** Managed **PostgreSQL** on **Supabase**.
+* **Secrets:** Database URL, JWT signing key, and optional Claude API key are injected via Railway environment variables and are never committed to the repository.
