@@ -34,8 +34,9 @@ A Spring Boot (Java 17 or newer) task management web application with JWT authen
 ### Prerequisites
 
 * **Java 17 or newer** (JDK 17+ / 21)
-* Maven (or the included `./mvnw` / `.\mvnw.cmd` wrapper)
-* PostgreSQL (for local development; production uses Supabase)
+
+Nothing else has to be installed: Maven is included as a wrapper (`./mvnw` / `.\mvnw.cmd`), and local runs use an in-memory H2 database.
+Without an `ANTHROPIC_API_KEY` environment variable, AI suggestions use the rule-based fallback.
 
 ### Run the application locally
 
@@ -75,7 +76,7 @@ On Windows PowerShell:
 | Team Member | Student ID | Contributions |
 | :--- | :---: | :--- |
 | `vistula-team-project-73799` | 73799 | Core project skeleton & Railway deployment; **[PR #1](https://github.com/vistula-team-project-73799/ai-task-manager/pull/1):** AI suggestions (`POST /api/ai/suggest`, Claude tool use, `SuggestionValidator`, rule-based fallback, feedback logging), SQL statistics (`GET /api/stats` with `JdbcTemplate`), Flyway database migration, web UI and 39 unit/API tests. |
-| `vistula-team-project-72011` | 72011 | **[PR #2](https://github.com/vistula-team-project-73799/ai-task-manager/pull/2):** Case-insensitive category lookup and applied-suggestion status banner with edit detection & Detach. **[PR #3](https://github.com/vistula-team-project-73799/ai-task-manager/pull/3):** Architecture and API documentation, updated README and 4 edge-case API tests. **Final docs:** Live Railway URL, UI screenshots and updated project documentation. |
+| `vistula-team-project-72011` | 72011 | **[PR #2](https://github.com/vistula-team-project-73799/ai-task-manager/pull/2):** Case-insensitive category lookup and applied-suggestion status banner with edit detection & Detach. **[PR #3](https://github.com/vistula-team-project-73799/ai-task-manager/pull/3):** Architecture and API documentation, updated README and 4 edge-case API tests. **[PR #4](https://github.com/vistula-team-project-73799/ai-task-manager/pull/4):** Live Railway URL, UI screenshots and updated project documentation. |
 
 ## License
 
