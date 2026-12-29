@@ -24,6 +24,8 @@ Spring Boot Application (Railway)
 * **`TaskController`** — Task CRUD, filtering (`q`, `status`, `priority`, `categoryId`), single-task lookup (`GET /api/tasks/{id}`), and status updates (`PATCH /api/tasks/{id}/status`).
 * **`CategoryController`** — Category lookup (case-insensitive matching in `SuggestionService`).
 * **`InfoController`** — Public health and metadata endpoint (`GET /api/info`).
+* **`AiController`** — AI suggestions (`POST /api/ai/suggest`) and feedback (`POST /api/ai/suggestions/{id}/feedback`).
+* **`StatsController`** — Per-user statistics (`GET /api/stats`).
 
 ---
 
@@ -32,7 +34,7 @@ Spring Boot Application (Railway)
 1. Users register or log in via `/api/auth/register` or `/api/auth/login`.
 2. The backend validates credentials and issues a stateless **JWT**.
 3. The client attaches `Authorization: Bearer <token>` on subsequent requests.
-4. Ownership checks enforce strict tenant isolation: users can only read, update, delete, or submit feedback for their own tasks, subtasks, and AI suggestions (cross-user requests are rejected with `404` / `403`).
+4. Ownership checks enforce strict tenant isolation: users can only read, update, delete, or submit feedback for their own tasks, subtasks, and AI suggestions (cross-user requests are rejected with `404`).
 
 ---
 

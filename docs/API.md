@@ -15,7 +15,7 @@ Authorization: Bearer <your_jwt_token>
 
 ### `GET /api/info`
 
-Returns basic application metadata and status.
+Returns the application name, version and student IDs. Can also be used to check that the application is running.
 
 * **Auth:** Public
 * **Response:** `200 OK`
@@ -28,8 +28,9 @@ Sample response:
 
 ```json
 {
-  "app": "ai-task-manager",
-  "status": "ok"
+  "application": "AI Task Manager",
+  "version": "1.0.0",
+  "studentIds": ["73799", "72011"]
 }
 ```
 
@@ -52,7 +53,7 @@ Registers a new user account and returns a JWT token.
 }
 ```
 
-* **Response:** `201 Created` / `200 OK`
+* **Response:** `201 Created` (`409 Conflict` if the email is already registered)
 
 Sample response:
 
@@ -61,8 +62,9 @@ Sample response:
   "token": "<jwt-token>",
   "user": {
     "id": 1,
+    "email": "student@example.com",
     "displayName": "Demo Student",
-    "email": "student@example.com"
+    "role": "USER"
   }
 }
 ```
@@ -81,7 +83,7 @@ Authenticates an existing user and returns a JWT token.
 }
 ```
 
-* **Response:** `200 OK`
+* **Response:** `200 OK` (`401 Unauthorized` if the email or password is wrong)
 
 Sample response:
 
@@ -90,8 +92,9 @@ Sample response:
   "token": "<jwt-token>",
   "user": {
     "id": 1,
+    "email": "student@example.com",
     "displayName": "Demo Student",
-    "email": "student@example.com"
+    "role": "USER"
   }
 }
 ```
@@ -113,8 +116,9 @@ Sample response:
 ```json
 {
   "id": 1,
+  "email": "student@example.com",
   "displayName": "Demo Student",
-  "email": "student@example.com"
+  "role": "USER"
 }
 ```
 
@@ -124,7 +128,7 @@ Sample response:
 
 ### `GET /api/categories`
 
-Lists available task categories.
+Lists all task categories in alphabetical order.
 
 * **Auth:** Bearer JWT
 * **Response:** `200 OK`
@@ -138,9 +142,12 @@ Sample response:
 
 ```json
 [
+  { "id": 6, "name": "Finance" },
+  { "id": 4, "name": "Health" },
+  { "id": 3, "name": "Personal" },
+  { "id": 5, "name": "Shopping" },
   { "id": 1, "name": "Study" },
-  { "id": 2, "name": "Work" },
-  { "id": 3, "name": "Personal" }
+  { "id": 2, "name": "Work" }
 ]
 ```
 
@@ -153,16 +160,13 @@ Sample response:
 Returns the authenticated user's tasks. Supports optional query parameters for filtering:
 
 * `q` — search by title (case-insensitive)
-
 * `status` — filter by task status (`TODO`, `IN_PROGRESS`, `DONE`)
-
 * `priority` — filter by priority (`LOW`, `MEDIUM`, `HIGH`)
-
 * `categoryId` — filter by category ID
 
-* **Auth:** Bearer JWT
+**Auth:** Bearer JWT
 
-* **Response:** `200 OK`
+**Response:** `200 OK`
 
 ```bash
 curl -H "Authorization: Bearer <TOKEN>" \
@@ -178,10 +182,17 @@ Sample response:
     "title": "Prepare for Team Project final defense",
     "description": "Review REST API docs and live Railway deployment.",
     "categoryId": 1,
+    "categoryName": "Study",
     "priority": "HIGH",
     "status": "TODO",
     "dueDate": "2027-01-02",
-    "subtasks": []
+    "overdue": false,
+    "subtasks": [
+      { "id": 1, "title": "Verify live Railway URL", "done": false },
+      { "id": 2, "title": "Update README with screenshots", "done": false }
+    ],
+    "createdAt": "2026-12-29T18:22:26.882469",
+    "updatedAt": "2026-12-29T18:22:26.882469"
   }
 ]
 ```
@@ -206,16 +217,17 @@ Sample response:
   "title": "Prepare for Team Project final defense",
   "description": "Review REST API docs and live Railway deployment.",
   "categoryId": 1,
+  "categoryName": "Study",
   "priority": "HIGH",
   "status": "TODO",
   "dueDate": "2027-01-02",
+  "overdue": false,
   "subtasks": [
-    {
-      "id": 1,
-      "title": "Verify live Railway URL",
-      "done": false
-    }
-  ]
+    { "id": 1, "title": "Verify live Railway URL", "done": false },
+    { "id": 2, "title": "Update README with screenshots", "done": false }
+  ],
+  "createdAt": "2026-12-29T18:22:26.882469",
+  "updatedAt": "2026-12-29T18:22:26.882469"
 }
 ```
 
@@ -240,7 +252,7 @@ Creates a new task (with optional subtasks).
 }
 ```
 
-* **Response:** `201 Created`
+* **Response:** `201 Created` with a `Location: /api/tasks/{id}` header (`400 Bad Request` if the data is invalid)
 
 Sample response:
 
@@ -248,11 +260,40 @@ Sample response:
 {
   "id": 10,
   "title": "Prepare for Team Project final defense",
-  "status": "TODO",
+  "description": "Review REST API docs and live Railway deployment.",
+  "categoryId": 1,
+  "categoryName": "Study",
   "priority": "HIGH",
+  "status": "TODO",
+  "dueDate": "2027-01-02",
+  "overdue": false,
+  "subtasks": [
+    { "id": 1, "title": "Verify live Railway URL", "done": false },
+    { "id": 2, "title": "Update README with screenshots", "done": false }
+  ],
+  "createdAt": "2026-12-29T18:22:26.882469",
+  "updatedAt": "2026-12-29T18:22:26.882469"
+}
+```
+
+### `PUT /api/tasks/{id}`
+
+Replaces the title, description, category, priority and due date of a task. Optional fields that are missing are cleared (a missing priority becomes `MEDIUM`), so send all values that should stay. The status and the subtasks do not change here; they have their own endpoints.
+
+* **Auth:** Bearer JWT
+* **Body:**
+
+```json
+{
+  "title": "Prepare for Team Project final defense",
+  "description": "Review REST API docs and live Railway deployment.",
+  "categoryId": 1,
+  "priority": "MEDIUM",
   "dueDate": "2027-01-02"
 }
 ```
+
+* **Response:** `200 OK` with the updated task (same format as `GET /api/tasks/{id}`)
 
 ### `PATCH /api/tasks/{id}/status`
 
@@ -267,23 +308,24 @@ Updates the status of an existing task (`TODO`, `IN_PROGRESS`, `DONE`).
 }
 ```
 
-* **Response:** `200 OK`
-
-Sample response:
-
-```json
-{
-  "id": 10,
-  "status": "DONE"
-}
-```
+* **Response:** `200 OK` with the updated task (same format as `GET /api/tasks/{id}`)
 
 ### `DELETE /api/tasks/{id}`
 
 Deletes a task and its subtasks.
 
 * **Auth:** Bearer JWT
-* **Response:** `204 No Content` / `200 OK`
+* **Response:** `204 No Content`
+
+### Subtasks
+
+All three endpoints return the whole updated task (same format as `GET /api/tasks/{id}`).
+
+| Method | Path | Body | Response |
+| --- | --- | --- | --- |
+| `POST` | `/api/tasks/{id}/subtasks` | `{ "title": "Practise the demo" }` | `201 Created` |
+| `PATCH` | `/api/tasks/{id}/subtasks/{subtaskId}` | `{ "done": true }` | `200 OK` |
+| `DELETE` | `/api/tasks/{id}/subtasks/{subtaskId}` | none | `200 OK` |
 
 ---
 
@@ -309,25 +351,31 @@ Sample response:
 
 ```json
 {
-  "id": 42,
-  "source": "CLAUDE",
+  "suggestionId": 42,
+  "source": "AI",
   "fallbackReason": null,
-  "category": "Personal",
+  "categoryId": 3,
+  "categoryName": "Personal",
   "priority": "LOW",
-  "reasoning": "Routine personal errand with no stated urgent deadline.",
   "subtasks": [
     "Check which books are due",
-    "Log in to library account"
-  ]
+    "Log in to library account",
+    "Renew each due book online",
+    "Confirm new due dates"
+  ],
+  "reason": "Routine personal errand with no stated deadline.",
+  "latencyMs": 1805
 }
 ```
+
+When Claude cannot be used, the format is the same, but `source` is `"RULES"` and `fallbackReason` says why, for example `"AI disabled (no API key)"`.
 
 ### `POST /api/ai/suggestions/{id}/feedback`
 
 Records whether the user accepted or dismissed a logged suggestion.
 
 * **Auth:** Bearer JWT
-* **Body:**
+* **Body:** use the `suggestionId` from the response above as `{id}`
 
 ```json
 {
@@ -335,7 +383,7 @@ Records whether the user accepted or dismissed a logged suggestion.
 }
 ```
 
-* **Response:** `200 OK` (`404 Not Found` if the suggestion does not exist or belongs to another user)
+* **Response:** `204 No Content` (`404 Not Found` if the suggestion does not exist or belongs to another user)
 
 ---
 
@@ -357,12 +405,52 @@ Sample response:
 
 ```json
 {
-  "total": 3,
-  "todo": 2,
-  "inProgress": 0,
-  "done": 1,
-  "overdue": 1,
-  "completionRate": 33.3,
-  "aiAcceptanceRate": 100.0
+  "summary": {
+    "total": 3,
+    "todo": 2,
+    "inProgress": 0,
+    "done": 1,
+    "overdue": 1,
+    "completionRate": 33.3
+  },
+  "byCategory": [
+    { "category": "Personal", "total": 1, "done": 0 },
+    { "category": "Study", "total": 1, "done": 0 },
+    { "category": "Work", "total": 1, "done": 1 }
+  ],
+  "byPriority": [
+    { "priority": "HIGH", "total": 1, "open": 1 },
+    { "priority": "MEDIUM", "total": 1, "open": 0 },
+    { "priority": "LOW", "total": 1, "open": 1 }
+  ],
+  "aiSuggestions": [
+    { "source": "AI", "total": 3, "accepted": 1, "rejected": 1, "acceptanceRate": 50.0, "avgLatencyMs": 1805.0 }
+  ]
 }
 ```
+
+`acceptanceRate` is accepted / (accepted + rejected), in percent. It is `null` while there is no feedback.
+
+---
+
+## 7. Errors
+
+Errors returned by the application use one JSON format. `fieldErrors` is filled in only for validation errors:
+
+```json
+{
+  "timestamp": "2026-12-29T17:22:27.336814Z",
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Validation failed",
+  "path": "/api/tasks",
+  "fieldErrors": { "title": "title is required" }
+}
+```
+
+| Status | When |
+| --- | --- |
+| `400` | Validation error, malformed JSON or an unknown status/priority |
+| `401` | Missing or invalid token (empty body), or wrong email/password |
+| `404` | The task, subtask or suggestion does not exist or belongs to another user |
+| `409` | The email is already registered |
